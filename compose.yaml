@@ -1,0 +1,46 @@
+name: nimbushw3
+x-python: &python
+  image: nimbushw3:1
+  env_file: .env
+  depends_on:
+    db: {condition: service_healthy}
+services:
+  db:
+    image: pgvector/pgvector:0.8.0-pg17
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes: [pg:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U postgres]
+      interval: 2s
+      retries: 20
+  domain:
+    <<: *python
+    command: uvicorn domain:app --host 0.0.0.0
+  app:
+    build: .
+    <<: *python
+    command: uvicorn agent:app --host 0.0.0.0
+    ports: ["127.0.0.1:8310:8000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import httpx; httpx.get('http://localhost:8000/openapi.json').raise_for_status()"]
+      interval: 2s
+      retries: 15
+    environment:
+      CONFIG: ${CONFIG:-baseline}
+      OLLAMA: ${OLLAMA:-http://model:11434}
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    volumes: ["./runs:/app/reports","./data:/app/data:ro"]
+  bridge:
+    profiles: [windows]
+    image: nimbushw3:1
+    env_file: .env
+    command: uvicorn bridge:app --host 0.0.0.0
+    ports: ["127.0.0.1:18313:8313"]
+  model:
+    profiles: [local]
+    image: ollama/ollama:0.40.23
+    volumes: [models:/root/.ollama]
+volumes:
+  pg:
+  models:
